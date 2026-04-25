@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>에이스 스카이: 도그파이트</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { margin: 0; overflow: hidden; background: #000; font-family: 'Arial', sans-serif; touch-action: none; user-select: none; }
+        canvas { display: block; }
+        #ui-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
+        .interactive { pointer-events: auto; }
+        @keyframes pulse { 0% { opacity: 0.4; } 50% { opacity: 1; } 100% { opacity: 0.4; } }
+        .special-ready { animation: pulse 1s infinite; background-color: #ef4444 !important; }
+        .flare-ready { background-color: #f59e0b !important; border-color: #fbbf24 !important; }
+        .ctrl-btn { background: rgba(255, 255, 255, 0.1); border: 2px solid rgba(255, 255, 255, 0.2); border-radius: 12px; width: 50px; height: 50px; display: flex; align-items: center; justify-content: center; color: white; font-weight: bold; }
+        .fire-btn { background: #dc2626; border: 3px solid #fca5a5; border-radius: 50%; width: 65px; height: 65px; color: white; font-weight: 900; font-size: 12px; }
+        .missile-btn { background: #2563eb; border: 3px solid #93c5fd; border-radius: 50%; width: 65px; height: 65px; color: white; font-weight: 900; font-size: 12px; }
+        .flare-btn { background: #4b5563; border: 3px solid #9ca3af; border-radius: 50%; width: 55px; height: 55px; color: white; font-weight: 900; font-size: 10px; }
+        .fire-btn:active, .missile-btn:active, .flare-btn:active { transform: scale(0.9); }
+        .plane-card { cursor: pointer; transition: all 0.3s ease; border-width: 2px; }
+        .plane-card.selected { border-color: #3b82f6; background: rgba(59, 130, 246, 0.2); }
+        #warning-overlay { position: absolute; inset: 0; border: 10px solid rgba(239, 68, 68, 0.5); pointer-events: none; display: none; animation: pulse 0.5s infinite; }
+        .diff-btn { transition: all 0.2s; }
+        .diff-btn.selected { background-color: #3b82f6; border-color: #60a5fa; box-shadow: 0 0 10px rgba(59, 130, 246, 0.5); }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+    <div id="warning-overlay"></div>
+
+    <div id="ui-layer">
+        <!-- Status Bar -->
+        <div id="status-bar" class="hidden flex justify-between p-4 text-white font-bold text-lg drop-shadow-md">
+            <div class="flex flex-col">
+                <span>SCORE: <span id="score">0</span></span>
+                <div class="flex gap-4 mt-1">
+                    <span class="text-blue-400 text-xs">MISSILE: <span id="missile-count">5</span></span>
+                    <span class="text-yellow-400 text-xs">FLARE: <span id="flare-count">3</span></span>
+                </div>
+            </div>
+            <div class="text-right">
+                <span id="plane-type-display" class="text-[10px] block opacity-70 italic uppercase mb-1">F-22 Raptor</span>
+                <span>HP: <span id="hp">100</span>%</span>
+            </div>
+        </div>
+
+        <!-- Game Over -->
+        <div id="game-over" class="hidden absolute inset-0 flex flex-col items-center justify-center bg-black/80 backdrop-blur-sm">
+            <h1 class="text-5xl font-black text-red-500 mb-4 italic">MISSION FAILED</h1>
+            <p class="text-white text-xl mb-8">격추 확인. 최종 전과: <span id="final-score">0</span></p>
+            <button onclick="location.reload()" class="interactive bg-white text-black px-10 py-4 rounded-full font-black text-xl">기지로 귀환</button>
+        </div>
+
+        <!-- Start Screen -->
+        <div id="start-screen" class="absolute inset-0 flex flex-col items-center justify-center bg-slate-900 overflow-y-auto py-10">
+            <h1 class="text-3xl font-black text-blue-400 mb-2 italic tracking-tighter uppercase">Air Combat: Flares</h1>
+            <p class="text-slate-400 mb-8 italic text-sm">적의 미사일을 플레어로 회피하세요!</p>
+            
+            <div id="plane-list" class="flex flex-col md:flex-row gap-4 px-6 mb-10 interactive">
+                <!-- F-22 Raptor -->
+                <div class="plane-card selected border-slate-700 bg-slate-800 p-4 rounded-xl w-56" onclick="selectPlane(0)">
+                    <div class="h-20 flex items-center justify-center mb-2">
+                        <canvas id="ui-plane-0" width="80" height="80"></canvas>
+                    </div>
+                    <h3 class="text-white font-bold text-center text-sm">F-22 Raptor</h3>
+                    <p class="text-[8px] text-slate-500 text-center mb-2">STEALTH & BALANCE</p>
+                </div>
+                <!-- F-16 Falcon -->
+                <div class="plane-card border-slate-700 bg-slate-800 p-4 rounded-xl w-56" onclick="selectPlane(1)">
+                    <div class="h-20 flex items-center justify-center mb-2">
+                        <canvas id="ui-plane-1" width="80" height="80"></canvas>
+                    </div>
+                    <h3 class="text-white font-bold text-center text-sm">F-16 Falcon</h3>
+                    <p class="text-[8px] text-slate-500 text-center mb-2">SPEED & AGILITY</p>
+                </div>
+                <!-- A-10 Thunderbolt -->
+                <div class="plane-card border-slate-700 bg-slate-800 p-4 rounded-xl w-56" onclick="selectPlane(2)">
+                    <div class="h-20 flex items-center justify-center mb-2">
+                        <canvas id="ui-plane-2" width="80" height="80"></canvas>
+                    </div>
+                    <h3 class="text-white font-bold text-center text-sm">A-10 Thunderbolt</h3>
+                    <p class="text-[8px] text-slate-500 text-center mb-2">ARMOR & BRRRRT</p>
+                </div>
+            </div>
+
+            <!-- 난이도 선택 -->
+            <div class="flex flex-col items-center mb-8">
+                <p class="text-slate-400 italic text-sm mb-3">난이도 선택</p>
+                <div class="flex gap-3">
+                    <button id="diff-easy" onclick="selectDifficulty('easy')" class="interactive diff-btn bg-slate-700 border-2 border-slate-600 text-white px-6 py-2 rounded-lg font-bold text-sm">EASY</button>
+                    <button id="diff-normal" onclick="selectDifficulty('normal')" class="interactive diff-btn selected bg-slate-700 border-2 border-slate-600 text-white px-6 py-2 rounded-lg font-bold text-sm">NORMAL</button>
+                    <button id="diff-hard" onclick="selectDifficulty('hard')" class="interactive diff-btn bg-slate-700 border-2 border-slate-600 text-white px-6 py-2 rounded-lg font-bold text-sm">HARD</button>
+                </div>
+            </div>
+
+            <button onclick="startGame()" class="interactive bg-blue-600 text-white px-16 py-4 rounded-lg font-black text-xl shadow-lg uppercase">Mission Start</button>
+        </div>
+
+        <!-- Controls -->
+        <div id="mobile-controls" class="absolute bottom-6 left-0 w-full flex justify-between px-4 interactive hidden">
+            <div class="grid grid-cols-3 gap-1">
+                <div></div><button class="ctrl-btn" id="btn-up">▲</button><div></div>
+                <button class="ctrl-btn" id="btn-left">◀</button>
+                <button class="ctrl-btn" id="btn-down">▼</button>
+                <button class="ctrl-btn" id="btn-right">▶</button>
+            </div>
+            
+            <div class="flex flex-col items-center gap-2">
+                <button id="special-btn" onclick="useSpecial()" class="bg-slate-700 text-white px-3 py-1 rounded font-bold border border-white/20 uppercase text-[9px]">Special 0%</button>
+                <div class="flex items-end gap-2">
+                    <button id="btn-flare" class="flare-btn">FLARE</button>
+                    <button id="btn-missile" class="missile-btn">MSL</button>
+                    <button id="btn-fire" class="fire-btn">FIRE</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('score');
+        const hpEl = document.getElementById('hp');
+        const mslEl = document.getElementById('missile-count');
+        const flrEl = document.getElementById('flare-count');
+        const gameOverEl = document.getElementById('game-over');
+        const startScreen = document.getElementById('start-screen');
+        const finalScoreEl = document.getElementById('final-score');
+        const specialBtn = document.getElementById('special-btn');
+        const flareBtn = document.getElementById('btn-flare');
+        const mobileControls = document.getElementById('mobile-controls');
+        const statusBar = document.getElementById('status-bar');
+        const warningOverlay = document.getElementById('warning-overlay');
+
+        let gameActive = false;
+        let score = 0;
+        let hp = 100;
+        let specialGauge = 0;
+        let missileCount = 5;
+        let flareCount = 3;
+        let flareCooldown = 0;
+        let flashAlpha = 0;
+        let specialMessageTimer = 0;
+        
+        let difficulty = 'normal';
+        const diffSettings = {
+            easy: { missileTracking: 0.15, flareRadius: 300, spawnDelay: 1.5, fireDelay: 1.5 },
+            normal: { missileTracking: 0.4, flareRadius: 150, spawnDelay: 1.0, fireDelay: 1.0 },
+            hard: { missileTracking: 0.65, flareRadius: 100, spawnDelay: 0.7, fireDelay: 0.6 }
+        };
+
+        const keys = { Up: false, Down: false, Left: false, Right: false };
+        const planeStats = [
+            { name: 'F-22 Raptor', color: '#64748b', speed: 8, maxHp: 100, missileCount: 6, flareCount: 3, power: 1.2 },
+            { name: 'F-16 Falcon', color: '#94a3b8', speed: 12, maxHp: 75, missileCount: 8, flareCount: 4, power: 1.0 },
+            { name: 'A-10 Thunderbolt', color: '#334155', speed: 6, maxHp: 180, missileCount: 4, flareCount: 2, power: 2.2 }
+        ];
+        
+        let selectedPlaneIndex = 0;
+        let player = { x: 0, y: 0 };
+        let bullets = [];
+        let homingMissiles = [];
+        let enemyMissiles = [];
+        let flares = [];
+        let enemies = [];
+        let items = [];
+        let particles = [];
+        let stars = [];
+
+        function drawPlane(ctx, type) {
+            ctx.save();
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowBlur = 10;
+            ctx.shadowOffsetY = 10;
+
+            if (type === 'F22') {
+                // F-22 Raptor
+                ctx.fillStyle = '#475569';
+                ctx.beginPath();
+                ctx.moveTo(0, -35); ctx.lineTo(8, -15); ctx.lineTo(25, 10); ctx.lineTo(25, 20);
+                ctx.lineTo(10, 15); ctx.lineTo(15, 30); ctx.lineTo(5, 25); ctx.lineTo(0, 25);
+                ctx.lineTo(-5, 25); ctx.lineTo(-15, 30); ctx.lineTo(-10, 15); ctx.lineTo(-25, 20);
+                ctx.lineTo(-25, 10); ctx.lineTo(-8, -15);
+                ctx.closePath(); ctx.fill();
+                
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = '#334155'; // Tail fins
+                ctx.beginPath(); ctx.moveTo(8, 15); ctx.lineTo(15, 30); ctx.lineTo(3, 22); ctx.fill();
+                ctx.beginPath(); ctx.moveTo(-8, 15); ctx.lineTo(-15, 30); ctx.lineTo(-3, 22); ctx.fill();
+                
+                ctx.fillStyle = '#38bdf8'; // Cockpit
+                ctx.beginPath(); ctx.ellipse(0, -18, 3, 7, 0, 0, Math.PI * 2); ctx.fill();
+                
+                ctx.strokeStyle = '#334155'; ctx.lineWidth = 1;
+                ctx.beginPath(); ctx.moveTo(0, -11); ctx.lineTo(0, 20); ctx.stroke();
+            } else if (type === 'F16') {
+                // F-16 Falcon
+                ctx.fillStyle = '#94a3b8';
+                ctx.beginPath();
+                ctx.moveTo(0, -35); ctx.lineTo(4, -15); ctx.lineTo(20, 5); ctx.lineTo(20, 15);
+                ctx.lineTo(6, 12); ctx.lineTo(10, 25); ctx.lineTo(4, 25); ctx.lineTo(0, 30);
+                ctx.lineTo(-4, 25); ctx.lineTo(-10, 25); ctx.lineTo(-6, 12); ctx.lineTo(-20, 15);
+                ctx.lineTo(-20, 5); ctx.lineTo(-4, -15);
+                ctx.closePath(); ctx.fill();
+
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = '#fbbf24'; // Gold Canopy
+                ctx.beginPath(); ctx.ellipse(0, -15, 3, 8, 0, 0, Math.PI * 2); ctx.fill();
+            } else if (type === 'A10') {
+                // A-10 Thunderbolt
+                ctx.fillStyle = '#3f6212'; 
+                ctx.beginPath(); ctx.moveTo(0, -30); ctx.lineTo(6, -20); ctx.lineTo(6, 20); 
+                ctx.lineTo(4, 35); ctx.lineTo(-4, 35); ctx.lineTo(-6, 20); ctx.lineTo(-6, -20); ctx.fill();
+                
+                ctx.fillStyle = '#4d7c0f'; ctx.fillRect(-35, -5, 70, 12); // Wings
+                ctx.fillRect(-15, 28, 30, 6); // Tail
+                
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = '#3f6212'; ctx.fillRect(-16, 25, 4, 12); ctx.fillRect(12, 25, 4, 12); 
+                
+                ctx.fillStyle = '#1e293b'; // Engines
+                ctx.beginPath(); ctx.roundRect(-12, 10, 8, 16, 4); ctx.roundRect(4, 10, 8, 16, 4); ctx.fill();
+                
+                ctx.fillStyle = '#38bdf8'; // Cockpit
+                ctx.beginPath(); ctx.ellipse(0, -18, 3, 5, 0, 0, Math.PI * 2); ctx.fill();
+                
+                ctx.fillStyle = '#0f172a'; ctx.fillRect(-1, -33, 2, 4); // Gun
+            } else if (type === 'INTERCEPTOR') {
+                // Enemy Fighter
+                ctx.fillStyle = '#1e293b';
+                ctx.beginPath();
+                ctx.moveTo(0, -25); ctx.lineTo(4, -15); ctx.lineTo(15, -5); ctx.lineTo(15, 5);
+                ctx.lineTo(8, 10); ctx.lineTo(10, 20); ctx.lineTo(4, 20); ctx.lineTo(0, 15);
+                ctx.lineTo(-4, 20); ctx.lineTo(-10, 20); ctx.lineTo(-8, 10); ctx.lineTo(-15, 5);
+                ctx.lineTo(-15, -5); ctx.lineTo(-4, -15);
+                ctx.closePath(); ctx.fill();
+                
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = '#ef4444'; // Red Cockpit
+                ctx.beginPath(); ctx.ellipse(0, -12, 2, 6, 0, 0, Math.PI * 2); ctx.fill();
+            } else if (type === 'BOMBER') {
+                // Enemy Bomber
+                ctx.fillStyle = '#450a0a';
+                ctx.beginPath();
+                ctx.moveTo(0, -15); ctx.lineTo(40, 10); ctx.lineTo(20, 15); ctx.lineTo(10, 5);
+                ctx.lineTo(0, 15); ctx.lineTo(-10, 5); ctx.lineTo(-20, 15); ctx.lineTo(-40, 10);
+                ctx.closePath(); ctx.fill();
+                
+                ctx.shadowColor = 'transparent';
+                ctx.fillStyle = '#ef4444'; ctx.fillRect(-3, -10, 6, 2); 
+            }
+            ctx.restore();
+        }
+
+        function drawEngineGlow(ctx, type) {
+            const glow = Math.random() * 8;
+            ctx.fillStyle = Math.random() > 0.5 ? '#f97316' : '#fbbf24';
+            if (type === 'F22') {
+                ctx.fillRect(-8, 25, 4, 10 + glow);
+                ctx.fillRect(4, 25, 4, 10 + glow);
+            } else if (type === 'F16') {
+                ctx.fillRect(-3, 30, 6, 12 + glow);
+            } else if (type === 'A10') {
+                ctx.fillRect(-10, 26, 4, 8 + glow);
+                ctx.fillRect(6, 26, 4, 8 + glow);
+            }
+        }
+
+        function initUIPlanes() {
+            setTimeout(() => {
+                ['F22', 'F16', 'A10'].forEach((type, idx) => {
+                    const canvasUI = document.getElementById(`ui-plane-${idx}`);
+                    if (canvasUI) {
+                        const ctxUI = canvasUI.getContext('2d');
+                        ctxUI.clearRect(0, 0, 80, 80);
+                        ctxUI.translate(40, 40);
+                        drawPlane(ctxUI, type);
+                    }
+                });
+            }, 100);
+        }
+
+        function init() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            player.x = canvas.width / 2;
+            player.y = canvas.height - 200;
+            stars = Array.from({length: 100}, () => ({
+                x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+                size: Math.random() * 2, speed: Math.random() * 4 + 1
+            }));
+        }
+
+        window.addEventListener('resize', init);
+
+        function selectDifficulty(level) {
+            difficulty = level;
+            document.getElementById('diff-easy').classList.remove('selected', 'bg-blue-600');
+            document.getElementById('diff-normal').classList.remove('selected', 'bg-blue-600');
+            document.getElementById('diff-hard').classList.remove('selected', 'bg-blue-600');
+            document.getElementById(`diff-${level}`).classList.add('selected');
+        }
+
+        function selectPlane(index) {
+            selectedPlaneIndex = index;
+            document.querySelectorAll('.plane-card').forEach((c, i) => c.classList.toggle('selected', i === index));
+        }
+        
+        function fireBullet() {
+            if (!gameActive) return;
+            const stat = planeStats[selectedPlaneIndex];
+            bullets.push({ x: player.x, y: player.y - 30, speed: 15, power: stat.power });
+        }
+
+        function fireHomingMissile() {
+            if (!gameActive || missileCount <= 0) return;
+            missileCount--;
+            homingMissiles.push({ x: player.x, y: player.y - 10, vx: (Math.random()-0.5)*4, vy: -5, life: 200 });
+            updateUI();
+        }
+
+        function launchFlare() {
+            if (!gameActive || flareCount <= 0 || flareCooldown > 0) return;
+            flareCount--;
+            flareCooldown = 30; // 약간의 시전 딜레이
+            for(let i=0; i<6; i++) {
+                flares.push({
+                    x: player.x, y: player.y,
+                    vx: (Math.random() - 0.5) * 15,
+                    vy: Math.random() * 5 + 5,
+                    life: 80 + Math.random() * 40
+                });
+            }
+            updateUI();
+        }
+
+        // 입력 처리
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'ArrowUp') keys.Up = true;
+            if (e.key === 'ArrowDown') keys.Down = true;
+            if (e.key === 'ArrowLeft') keys.Left = true;
+            if (e.key === 'ArrowRight') keys.Right = true;
+            if (e.key.toLowerCase() === 'x') fireBullet();
+            if (e.key.toLowerCase() === 'c') fireHomingMissile();
+            if (e.code === 'Space') launchFlare();
+            if (e.key.toLowerCase() === 'z') useSpecial();
+        });
+
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'ArrowUp') keys.Up = false;
+            if (e.key === 'ArrowDown') keys.Down = false;
+            if (e.key === 'ArrowLeft') keys.Left = false;
+            if (e.key === 'ArrowRight') keys.Right = false;
+        });
+
+        const setupBtn = (id, key) => {
+            const btn = document.getElementById(id);
+            btn.addEventListener('touchstart', (e) => { e.preventDefault(); keys[key] = true; });
+            btn.addEventListener('touchend', (e) => { e.preventDefault(); keys[key] = false; });
+        };
+        ['up','down','left','right'].forEach(k => setupBtn(`btn-${k}`, k.charAt(0).toUpperCase() + k.slice(1)));
+        document.getElementById('btn-fire').addEventListener('touchstart', (e) => { e.preventDefault(); fireBullet(); });
+        document.getElementById('btn-missile').addEventListener('touchstart', (e) => { e.preventDefault(); fireHomingMissile(); });
+        document.getElementById('btn-flare').addEventListener('touchstart', (e) => { e.preventDefault(); launchFlare(); });
+
+        function startGame() {
+            init();
+            const stat = planeStats[selectedPlaneIndex];
+            score = 0; hp = stat.maxHp; specialGauge = 0; 
+            missileCount = stat.missileCount; flareCount = stat.flareCount;
+            bullets = []; homingMissiles = []; enemyMissiles = []; flares = []; enemies = []; particles = []; items = [];
+            gameActive = true;
+            startScreen.classList.add('hidden');
+            gameOverEl.classList.add('hidden');
+            mobileControls.classList.remove('hidden');
+            statusBar.classList.remove('hidden');
+            document.getElementById('plane-type-display').innerText = stat.name;
+            updateUI();
+            spawnEnemy();
+            requestAnimationFrame(gameLoop);
+        }
+
+        function updateUI() {
+            const stat = planeStats[selectedPlaneIndex];
+            scoreEl.innerText = score;
+            hpEl.innerText = Math.max(0, Math.round((hp / stat.maxHp) * 100));
+            mslEl.innerText = missileCount;
+            flrEl.innerText = flareCount;
+            specialBtn.innerText = specialGauge >= 100 ? "AIR STRIKE READY" : `Special ${Math.floor(specialGauge)}%`;
+            specialBtn.classList.toggle('special-ready', specialGauge >= 100);
+            flareBtn.classList.toggle('flare-ready', flareCount > 0 && flareCooldown <= 0);
+        }
+
+        function spawnEnemy() {
+            if (!gameActive) return;
+            const type = Math.random() > 0.8 ? 'bomber' : 'interceptor';
+            enemies.push({
+                x: Math.random() * (canvas.width - 60) + 30, y: -60,
+                w: type === 'bomber' ? 60 : 40, h: type === 'bomber' ? 45 : 35,
+                hp: type === 'bomber' ? 10 : 3, speed: type === 'bomber' ? 1.5 : 3.5,
+                type: type, lastShot: 0
+            });
+            const delay = Math.max(400, 1500 - (score / 30)) * diffSettings[difficulty].spawnDelay;
+            setTimeout(spawnEnemy, delay);
+        }
+
+        function useSpecial() {
+            if (specialGauge < 100 || !gameActive) return;
+            
+            // 화면 번쩍임 및 텍스트 효과 타이머 설정
+            flashAlpha = 1.0;
+            specialMessageTimer = 60;
+            
+            // 화면 전체 무작위 폭발 생성
+            for(let i=0; i<15; i++) {
+                createExplosion(Math.random() * canvas.width, Math.random() * canvas.height, '#ef4444', 40);
+            }
+            
+            // 모든 적 기체 파괴 효과 및 점수 획득
+            enemies.forEach(e => { createExplosion(e.x, e.y, '#f87171', 30); score += 50; });
+            
+            // 적 기체와 적 미사일 화면에서 즉시 제거
+            enemies = []; 
+            enemyMissiles = []; 
+            specialGauge = 0; 
+            updateUI();
+        }
+
+        function createExplosion(x, y, color, count=15) {
+            for(let i=0; i<count; i++) {
+                particles.push({
+                    x, y, vx: (Math.random()-0.5)*12, vy: (Math.random()-0.5)*12,
+                    size: Math.random()*4, life: 1.0, color
+                });
+            }
+        }
+
+        function gameLoop() {
+            if (!gameActive) return;
+            const stat = planeStats[selectedPlaneIndex];
+            if (flareCooldown > 0) flareCooldown--;
+
+            // 이동
+            if (keys.Up && player.y > 50) player.y -= stat.speed;
+            if (keys.Down && player.y < canvas.height - 180) player.y += stat.speed;
+            if (keys.Left && player.x > 30) player.x -= stat.speed;
+            if (keys.Right && player.x < canvas.width - 30) player.x += stat.speed;
+
+            ctx.fillStyle = '#020617';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // 별
+            ctx.fillStyle = '#94a3b8';
+            stars.forEach(s => { s.y += s.speed; if(s.y > canvas.height) s.y = 0; ctx.fillRect(s.x, s.y, s.size, s.size); });
+
+            // 아이템 (보급품) 추가
+            items = items.filter(item => {
+                item.y += 2.5;
+                ctx.fillStyle = '#3b82f6';
+                ctx.beginPath(); ctx.arc(item.x, item.y, 14, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = 'white'; ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+                ctx.fillText(item.type || 'M', item.x, item.y + 4);
+
+                if (Math.hypot(player.x - item.x, player.y - item.y) < 35) {
+                    missileCount = Math.min(missileCount + 3, 20);
+                    updateUI();
+                    return false;
+                }
+                return item.y < canvas.height + 20;
+            });
+
+            // 플레이어 유도 미사일 추가
+            homingMissiles = homingMissiles.filter(m => {
+                if (enemies.length > 0) {
+                    let target = enemies[0];
+                    let minDist = Math.hypot(m.x - target.x, m.y - target.y);
+                    enemies.forEach(e => {
+                        let d = Math.hypot(m.x - e.x, m.y - e.y);
+                        if (d < minDist) { minDist = d; target = e; }
+                    });
+                    const angle = Math.atan2(target.y - m.y, target.x - m.x);
+                    m.vx += Math.cos(angle) * 1.5; m.vy += Math.sin(angle) * 1.5;
+                } else { m.vy -= 0.8; }
+                
+                m.x += m.vx; m.y += m.vy;
+                m.vx *= 0.94; m.vy *= 0.94;
+                m.life--;
+
+                ctx.fillStyle = '#60a5fa';
+                ctx.beginPath(); ctx.arc(m.x, m.y, 5, 0, Math.PI * 2); ctx.fill();
+                ctx.fillStyle = '#f97316'; ctx.fillRect(m.x - 2, m.y + 5, 4, 10);
+
+                return m.life > 0 && m.x > -20 && m.x < canvas.width + 20 && m.y > -20 && m.y < canvas.height + 20;
+            });
+
+            // 플레어
+            flares = flares.filter(f => {
+                f.x += f.vx; f.y += f.vy; f.vx *= 0.96; f.vy *= 0.96; f.life--;
+                ctx.fillStyle = `rgba(251, 191, 36, ${f.life/100})`;
+                ctx.beginPath(); ctx.arc(f.x, f.y, 4, 0, Math.PI*2); ctx.fill();
+                return f.life > 0;
+            });
+
+            // 적 미사일 로직 (핵심!)
+            let missileNear = false;
+            const currentDiff = diffSettings[difficulty];
+            enemyMissiles = enemyMissiles.filter(m => {
+                // 플레어에 유도되는지 확인
+                let targetX = player.x, targetY = player.y;
+                let attractedByFlare = false;
+                
+                flares.forEach(f => {
+                    if (Math.hypot(m.x - f.x, m.y - f.y) < currentDiff.flareRadius) {
+                        targetX = f.x; targetY = f.y; attractedByFlare = true;
+                    }
+                });
+
+                const angle = Math.atan2(targetY - m.y, targetX - m.x);
+                
+                // 플레어에 유도되었을 때는 무조건 빠르고 확실하게 꺾이도록 수정
+                let turnSpeed = attractedByFlare ? 0.8 : currentDiff.missileTracking;
+                
+                m.vx += Math.cos(angle) * turnSpeed; 
+                m.vy += Math.sin(angle) * turnSpeed;
+                m.x += m.vx; m.y += m.vy; m.vx *= 0.98; m.vy *= 0.98;
+
+                // 그리기
+                ctx.fillStyle = '#ef4444';
+                ctx.beginPath(); ctx.arc(m.x, m.y, 5, 0, Math.PI*2); ctx.fill();
+                ctx.fillStyle = '#fb923c'; ctx.fillRect(m.x-2, m.y-10, 4, 10);
+
+                if (Math.hypot(m.x - player.x, m.y - player.y) < 150) missileNear = true;
+
+                // 충돌
+                if (Math.hypot(m.x - player.x, m.y - player.y) < 25) {
+                    hp -= 25; createExplosion(m.x, m.y, '#f87171', 20); updateUI();
+                    return false;
+                }
+                return m.y < canvas.height + 50 && m.y > -100 && m.x > -100 && m.x < canvas.width + 100;
+            });
+            warningOverlay.style.display = missileNear ? 'block' : 'none';
+
+            // 적 기체 로직
+            enemies = enemies.filter(e => {
+                e.y += e.speed;
+                e.lastShot++;
+
+                // 적 미사일 발사
+                const fireThreshold = (e.type === 'bomber' ? 120 : 180) * diffSettings[difficulty].fireDelay;
+                if (e.lastShot > fireThreshold) {
+                    enemyMissiles.push({ x: e.x, y: e.y + 20, vx: 0, vy: 2 });
+                    e.lastShot = 0;
+                }
+
+                ctx.save();
+                ctx.translate(e.x, e.y);
+                ctx.rotate(Math.PI);
+                drawPlane(ctx, e.type === 'bomber' ? 'BOMBER' : 'INTERCEPTOR');
+                
+                // 적 엔진 불꽃
+                ctx.fillStyle = Math.random() > 0.5 ? '#f97316' : '#fbbf24';
+                if (e.type === 'interceptor') {
+                    ctx.fillRect(-3, 20, 6, 8 + Math.random() * 8);
+                } else {
+                    ctx.fillRect(-10, 15, 6, 8 + Math.random() * 8);
+                    ctx.fillRect(4, 15, 6, 8 + Math.random() * 8);
+                }
+                ctx.restore();
+
+                // 플레이어 탄환 충돌
+                bullets.forEach((b, bi) => {
+                    if (Math.hypot(b.x - e.x, b.y - e.y) < 30) {
+                        e.hp -= b.power; bullets.splice(bi, 1);
+                    }
+                });
+
+                // 플레이어 유도 미사일 충돌 추가
+                homingMissiles.forEach((m, mi) => {
+                    if (Math.hypot(m.x - e.x, m.y - e.y) < 35) {
+                        e.hp -= 6; homingMissiles.splice(mi, 1);
+                        createExplosion(m.x, m.y, '#60a5fa', 15);
+                    }
+                });
+
+                if (e.hp <= 0) {
+                    createExplosion(e.x, e.y, '#f59e0b');
+                    score += e.type === 'bomber' ? 100 : 30;
+                    specialGauge = Math.min(100, specialGauge + 5);
+                    if(Math.random() > 0.85) items.push({x: e.x, y: e.y, type: 'M'});
+                    updateUI(); return false;
+                }
+                return e.y < canvas.height + 50;
+            });
+
+            // 플레이어 탄환
+            bullets = bullets.filter(b => {
+                b.y -= b.speed; ctx.fillStyle = '#fde047'; ctx.fillRect(b.x-2, b.y, 4, 15);
+                return b.y > -20;
+            });
+
+            // 플레이어 그리기
+            ctx.save(); ctx.translate(player.x, player.y);
+            const planeType = selectedPlaneIndex === 0 ? 'F22' : selectedPlaneIndex === 1 ? 'F16' : 'A10';
+            drawPlane(ctx, planeType);
+            drawEngineGlow(ctx, planeType);
+            ctx.restore();
+
+            // 파티클
+            particles = particles.filter(p => {
+                p.x += p.vx; p.y += p.vy; p.life -= 0.02; ctx.globalAlpha = p.life;
+                ctx.fillStyle = p.color; ctx.fillRect(p.x, p.y, p.size, p.size);
+                ctx.globalAlpha = 1; return p.life > 0;
+            });
+
+            // 스페셜 스킬(전체 폭격) 화면 번쩍임 효과
+            if (flashAlpha > 0) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${flashAlpha})`;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                flashAlpha -= 0.03;
+            }
+
+            // 스페셜 스킬 텍스트 출력
+            if (specialMessageTimer > 0) {
+                ctx.fillStyle = `rgba(239, 68, 68, ${specialMessageTimer / 60})`; // 투명도 조절
+                ctx.font = 'italic 900 48px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillText('AIR STRIKE!!', canvas.width / 2, canvas.height / 2);
+                specialMessageTimer--;
+            }
+
+            if (hp <= 0) { gameActive = false; gameOverEl.classList.remove('hidden'); finalScoreEl.innerText = score; }
+            requestAnimationFrame(gameLoop);
+        }
+        init();
+        initUIPlanes();
+    </script>
+</body>
+</html>
